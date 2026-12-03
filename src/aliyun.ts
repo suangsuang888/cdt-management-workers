@@ -63,9 +63,17 @@ export interface InstanceBill {
   site: string;
 }
 
+/** One product's share of the account monthly bill. */
+export interface BillOverviewItem {
+  product: string;
+  amount: number;
+}
+
 /** Account-level monthly bill: the sum of AfterTaxAmount across all products. */
 export interface AccountBillOverview {
   total: number;
+  /** Per-product breakdown, largest first. */
+  items: BillOverviewItem[];
   site: string;
 }
 
@@ -455,6 +463,7 @@ export async function getBillOverview(
   if (isDryRun(env)) {
     return {
       total: Math.round(parseFloat(mockState(env, account).cost) * 100) / 100,
+      items: [],
       site: account.site || "china",
     };
   }
@@ -474,6 +483,7 @@ export async function getBillOverview(
     items = (items as Record<string, unknown>)["Item"] ?? [];
   }
   let total = 0;
+  const breakdown: BillOverviewItem[] = [];
   if (Array.isArray(items)) {
     for (const item of items) {
       if (item === null || typeof item !== "object") continue;
@@ -489,10 +499,21 @@ export async function getBillOverview(
         const t = typeof tax === "number" ? tax : parseFloat(String(tax ?? "0"));
         n = (Number.isFinite(p) ? p : 0) + (Number.isFinite(t) ? t : 0);
       }
-      if (Number.isFinite(n)) total += n;
+      if (!Number.isFinite(n)) continue;
+      total += n;
+      const label = [rec["ProductDetail"], rec["ProductName"], rec["ProductCode"], rec["PipCode"], rec["Item"]]
+        .map((v) => (typeof v === "string" ? v.trim() : ""))
+        .find((v) => v !== "") ?? "其他";
+      breakdown.push({ product: label, amount: Math.round(n * 100) / 100 });
     }
   }
-  return { total: Math.round(total * 100) / 100, site };
+  // Only products that actually cost something belong in the breakdown;
+  // $0 rows (e.g. CDT before any chargeable traffic) would only clutter
+  // the notification footer. The total still sums every row (zeros add
+  // nothing, so the total is unchanged).
+  const nonzero = breakdown.filter((i) => i.amount > 0);
+  nonzero.sort((a, b) => b.amount - a.amount);
+  return { total: Math.round(total * 100) / 100, items: nonzero, site };
 }
 
 // ---------------------------------------------------------------------------
