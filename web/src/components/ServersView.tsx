@@ -523,7 +523,7 @@ function balanceText(billing: Billing): string {
   return money(billing.balance, billing.currency)
 }
 
-/** 本月账单 + 账户余额。数据来自 BSS，后台每 30 分钟刷一次，这里只负责展示。 */
+/** 实例本月账单 + 账户当月账单 + 账户余额。数据来自 BSS，后台每 30 分钟刷一次，这里只负责展示。 */
 function CostRow({
   billing,
   busy,
@@ -546,9 +546,15 @@ function CostRow({
     return (
       <div className="cost-row compact" title={hint}>
         <span className="cost-item">
-          <span className="cost-key">本月</span>
+          <span className="cost-key">实例</span>
           <b className={billing.monthly_cost === null ? 'dim' : ''}>
             {money(billing.monthly_cost, billing.currency)}
+          </b>
+        </span>
+        <span className="cost-item">
+          <span className="cost-key">账户</span>
+          <b className={billing.account_monthly_cost === null ? 'dim' : ''}>
+            {money(billing.account_monthly_cost, billing.currency)}
           </b>
         </span>
         <span className="cost-item">
@@ -580,9 +586,16 @@ function CostRow({
   return (
     <div className="cost-row">
       <span className="cost-item" title={hint}>
-        <span className="cost-key">本月</span>
+        <span className="cost-key">实例</span>
         <b className={billing.monthly_cost === null ? 'dim' : ''}>
           {money(billing.monthly_cost, billing.currency)}
+        </b>
+        {billing.stale && <i className="cost-stale">上月</i>}
+      </span>
+      <span className="cost-item" title={hint}>
+        <span className="cost-key">账户</span>
+        <b className={billing.account_monthly_cost === null ? 'dim' : ''}>
+          {money(billing.account_monthly_cost, billing.currency)}
         </b>
         {billing.stale && <i className="cost-stale">上月</i>}
       </span>
