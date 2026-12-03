@@ -18,6 +18,8 @@ export type Billing = {
   monthly_cost: number | null
   /** 账户当月账单（QueryBillOverview 各产品税后金额之和）；null = 还没查到 */
   account_monthly_cost: number | null
+  /** 账户账单按产品明细（金额从大到小）；null = 还没查到 */
+  account_bill_items: { product: string; amount: number }[] | null
   /** 账户可用额度；null = 还没查到 */
   balance: number | null
   currency: string
@@ -296,6 +298,7 @@ export function emptyServer(): Server {
     billing: {
       monthly_cost: null,
       account_monthly_cost: null,
+      account_bill_items: null,
       balance: null,
       currency: 'CNY',
       cycle: '',
