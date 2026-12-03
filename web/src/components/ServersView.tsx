@@ -541,6 +541,10 @@ function CostRow({
     : billing.updated_at
       ? `更新于 ${clockText(billing.updated_at)}`
       : '还没有查询过'
+  // 账户账单按产品明细，悬停在“账户”数字上可见。
+  const detailHint = billing.account_bill_items?.length
+    ? `\n明细：${billing.account_bill_items.map((i) => `${i.product} ${money(i.amount, billing.currency)}`).join('，')}`
+    : ''
 
   if (compact) {
     return (
@@ -551,7 +555,7 @@ function CostRow({
             {money(billing.monthly_cost, billing.currency)}
           </b>
         </span>
-        <span className="cost-item">
+        <span className="cost-item" title={hint + detailHint}>
           <span className="cost-key">账户</span>
           <b className={billing.account_monthly_cost === null ? 'dim' : ''}>
             {money(billing.account_monthly_cost, billing.currency)}
@@ -592,7 +596,7 @@ function CostRow({
         </b>
         {billing.stale && <i className="cost-stale">上月</i>}
       </span>
-      <span className="cost-item" title={hint}>
+      <span className="cost-item" title={hint + detailHint}>
         <span className="cost-key">账户</span>
         <b className={billing.account_monthly_cost === null ? 'dim' : ''}>
           {money(billing.account_monthly_cost, billing.currency)}
