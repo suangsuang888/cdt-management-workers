@@ -114,6 +114,8 @@ export interface ServerInfo {
   monthly_cost?: number | string | null;
   /** Account-level monthly bill (QueryBillOverview total, all products). */
   account_monthly_cost?: number | string | null;
+  /** Per-product breakdown of the account bill, JSON [{product, amount}]. */
+  account_bill_detail?: string | null;
   balance_amount?: number | string | null;
   billing_currency?: string;
   [key: string]: unknown;
@@ -640,6 +642,42 @@ function balanceText(server: ServerInfo): string {
   return money(server.balance_amount, server.billing_currency);
 }
 
+/**
+ * Per-product breakdown of the account bill, as one footer line, e.g.
+ * "┃ 🧾 明细：云服务器ECS $0.02，CDT $0.04". Empty string when the
+ * breakdown was never fetched. Top 5 items only, so the footer stays short.
+ */
+function billDetailLine(server: ServerInfo | TrafficSnapshot): string {
+  const raw = (server as { account_bill_detail?: unknown }).account_bill_detail;
+  if (typeof raw !== "string" || !raw.trim()) {
+    return "";
+  }
+  let items: { product: string; amount: number }[] = [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      items = parsed
+        .filter(
+          (e): e is { product: string; amount: number } =>
+            e !== null &&
+            typeof e === "object" &&
+            typeof (e as Record<string, unknown>)["product"] === "string" &&
+            Number.isFinite(Number((e as Record<string, unknown>)["amount"])),
+        )
+        .slice(0, 5);
+    }
+  } catch {
+    return "";
+  }
+  if (items.length === 0) {
+    return "";
+  }
+  const parts = items.map(
+    (i) => `${escapeHtml(i.product)} ${money(i.amount, server.billing_currency)}`,
+  );
+  return `┃ 🧾 明细：${parts.join("，")}`;
+}
+
 export function reportBlock(server: ServerInfo): string {
   const used = usedOf(server);
   const quota = Number(server.quota_gb ?? 0) || 200.0;
@@ -653,11 +691,14 @@ export function reportBlock(server: ServerInfo): string {
     `┃ 📍 地域：${regionOf(server)}`,
     `┃ 💰 费用：${money(server.monthly_cost, server.billing_currency)}`,
     `┃ 🧾 账户当月账单：${money(server.account_monthly_cost, server.billing_currency)}`,
+    billDetailLine(server),
     `┃ 💳 余额：${balanceText(server)}`,
     `┃ 📈 流量：${used.toFixed(2)} GB`,
     `┃ 💾 剩余：${remain.toFixed(2)} GB`,
     `┃ 🔥 使用率：${percent.toFixed(2)}%  ${color}`,
-  ].join("\n");
+    // billDetailLine() returns "" before the breakdown is fetched; drop it
+    // so the report has no blank line.
+  ].filter((line) => line !== "").join("\n");
 }
 
 export function dailyReport(servers: ServerInfo[], timestamp: string): Message {
@@ -686,6 +727,7 @@ export interface TrafficSnapshot {
   quota_gb?: number | string | null;
   monthly_cost?: number | string | null;
   account_monthly_cost?: number | string | null;
+  account_bill_detail?: string | null;
   balance_amount?: number | string | null;
   billing_currency?: string;
 }
@@ -718,6 +760,11 @@ export function trafficFooter(
       `┃ 🧾 账户当月账单：${money(server.account_monthly_cost, server.billing_currency)}`,
       `┃ 💳 账户余额：${money(server.balance_amount, server.billing_currency)}`,
     ];
+    const detail = billDetailLine(server);
+    if (detail) {
+      // Breakdown goes right after the account total, before the balance.
+      lines.splice(lines.length - 1, 0, detail);
+    }
     return lines.join("\n");
   });
   return `📊 流量与费用\n${blocks.join("\n\n")}`;
