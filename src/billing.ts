@@ -21,6 +21,7 @@ import {
   getBillOverview,
   getInstanceBill,
   type AliyunAccount,
+  type BillOverviewItem,
 } from "./aliyun";
 import {
   addEvent,
@@ -42,6 +43,8 @@ export interface BillingSnapshot {
   monthly_cost: number | null;
   /** Account-level monthly bill (QueryBillOverview total, all products). */
   account_monthly_cost: number | null;
+  /** Per-product breakdown of the account bill, largest first; null = not fetched. */
+  account_bill_items: BillOverviewItem[] | null;
   balance: number | null;
   currency: string;
   cycle: string;
@@ -52,12 +55,34 @@ export interface BillingSummary {
   monthly_cost: number | null;
   /** Account-level monthly bill (QueryBillOverview total, all products). */
   account_monthly_cost: number | null;
+  /** Per-product breakdown of the account bill, largest first; null = not fetched. */
+  account_bill_items: BillOverviewItem[] | null;
   balance: number | null;
   currency: string;
   cycle: string;
   stale: boolean;
   updated_at: number;
   error: string;
+}
+
+/** Parse the stored account-bill-detail JSON; garbage -> null, never throws. */
+export function parseBillDetail(raw: string | null | undefined): BillOverviewItem[] | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const items: BillOverviewItem[] = [];
+    for (const entry of parsed) {
+      if (entry === null || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      const product = typeof rec["product"] === "string" ? rec["product"] : "";
+      const amount = Number(rec["amount"]);
+      if (product && Number.isFinite(amount)) items.push({ product, amount });
+    }
+    return items;
+  } catch {
+    return null;
+  }
 }
 
 function billTtl(config: Record<string, string>): number {
@@ -128,6 +153,7 @@ export async function refreshServer(
   const account = toAccount(server);
   let cost: number | null = null;
   let accountCost: number | null = null;
+  let accountItems: BillOverviewItem[] | null = null;
   let balance: number | null = null;
   let currency = "";
   let detectedSite = "";
@@ -146,6 +172,7 @@ export async function refreshServer(
   try {
     const overview = await getBillOverview(env, account, cycle);
     accountCost = overview.total;
+    accountItems = overview.items;
     detectedSite = detectedSite || overview.site;
   } catch (exc) {
     errors.push(exc instanceof Error ? exc.message : String(exc));
@@ -178,6 +205,7 @@ export async function refreshServer(
   await updateServerBilling(env, serverId, {
     monthlyCost: cost,
     accountMonthlyCost: accountCost,
+    accountBillDetail: accountItems === null ? null : JSON.stringify(accountItems),
     balance,
     currency,
     cycle: cost !== null || accountCost !== null ? cycle : "",
@@ -187,6 +215,7 @@ export async function refreshServer(
   return {
     monthly_cost: cost,
     account_monthly_cost: accountCost,
+    account_bill_items: accountItems,
     balance,
     currency,
     cycle,
@@ -265,6 +294,7 @@ export function summaryOf(
   return {
     monthly_cost: server.monthly_cost,
     account_monthly_cost: server.account_monthly_cost,
+    account_bill_items: parseBillDetail(server.account_bill_detail),
     balance: server.balance_amount,
     currency: server.billing_currency || "CNY",
     cycle,
