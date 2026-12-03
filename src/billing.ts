@@ -18,6 +18,7 @@
 import type { Env } from "./env";
 import {
   getAccountBalance,
+  getBillOverview,
   getInstanceBill,
   type AliyunAccount,
 } from "./aliyun";
@@ -39,6 +40,8 @@ export const DEFAULT_BILL_TTL = 10 * 60;
 
 export interface BillingSnapshot {
   monthly_cost: number | null;
+  /** Account-level monthly bill (QueryBillOverview total, all products). */
+  account_monthly_cost: number | null;
   balance: number | null;
   currency: string;
   cycle: string;
@@ -47,6 +50,8 @@ export interface BillingSnapshot {
 
 export interface BillingSummary {
   monthly_cost: number | null;
+  /** Account-level monthly bill (QueryBillOverview total, all products). */
+  account_monthly_cost: number | null;
   balance: number | null;
   currency: string;
   cycle: string;
@@ -122,6 +127,7 @@ export async function refreshServer(
   const cycle = currentCycle(config);
   const account = toAccount(server);
   let cost: number | null = null;
+  let accountCost: number | null = null;
   let balance: number | null = null;
   let currency = "";
   let detectedSite = "";
@@ -131,6 +137,16 @@ export async function refreshServer(
     const bill = await getInstanceBill(env, account, cycle);
     cost = bill.total;
     detectedSite = bill.site;
+  } catch (exc) {
+    errors.push(exc instanceof Error ? exc.message : String(exc));
+  }
+
+  // Account-level bill: same cycle, fails independently — a
+  // QueryBillOverview error must not discard the instance bill or balance.
+  try {
+    const overview = await getBillOverview(env, account, cycle);
+    accountCost = overview.total;
+    detectedSite = detectedSite || overview.site;
   } catch (exc) {
     errors.push(exc instanceof Error ? exc.message : String(exc));
   }
@@ -161,13 +177,21 @@ export async function refreshServer(
   const errorText = errors.join("；");
   await updateServerBilling(env, serverId, {
     monthlyCost: cost,
+    accountMonthlyCost: accountCost,
     balance,
     currency,
-    cycle: cost !== null ? cycle : "",
+    cycle: cost !== null || accountCost !== null ? cycle : "",
     error: errorText,
   });
   await markTransition(env, server, errorText);
-  return { monthly_cost: cost, balance, currency, cycle, error: errorText };
+  return {
+    monthly_cost: cost,
+    account_monthly_cost: accountCost,
+    balance,
+    currency,
+    cycle,
+    error: errorText,
+  };
 }
 
 /**
@@ -240,6 +264,7 @@ export function summaryOf(
   const nowCycle = currentCycle(config);
   return {
     monthly_cost: server.monthly_cost,
+    account_monthly_cost: server.account_monthly_cost,
     balance: server.balance_amount,
     currency: server.billing_currency || "CNY",
     cycle,
