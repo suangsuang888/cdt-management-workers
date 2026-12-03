@@ -63,6 +63,12 @@ export interface InstanceBill {
   site: string;
 }
 
+/** Account-level monthly bill: the sum of AfterTaxAmount across all products. */
+export interface AccountBillOverview {
+  total: number;
+  site: string;
+}
+
 // ---------------------------------------------------------------------------
 // Endpoints (aliyun.py: _endpoints / bss_endpoint, lines ~150-175)
 // ---------------------------------------------------------------------------
@@ -425,6 +431,64 @@ export async function getInstanceBill(
       if (item === null || typeof item !== "object") continue;
       const v = (item as Record<string, unknown>)["PretaxAmount"];
       const n = typeof v === "number" ? v : parseFloat(String(v ?? "0"));
+      if (Number.isFinite(n)) total += n;
+    }
+  }
+  return { total: Math.round(total * 100) / 100, site };
+}
+
+/**
+ * Account-level monthly bill (QueryBillOverview, BSS 2017-12-14): the sum
+ * of AfterTaxAmount across every product for the billing cycle — what the
+ * account actually owes this month. DescribeInstanceBill (getInstanceBill)
+ * only covers the instance itself; CDT traffic, disks, EIP and anything
+ * else under the same account bill under other products and never show up
+ * in the instance figure, which is why the panel's "当月费用" can read far
+ * lower than the real monthly bill. Same BSS read permission
+ * (AliyunBSSReadOnlyAccess) and site fallback as the other BSS calls.
+ */
+export async function getBillOverview(
+  env: Env,
+  account: AliyunAccount,
+  cycle: string,
+): Promise<AccountBillOverview> {
+  if (isDryRun(env)) {
+    return {
+      total: Math.round(parseFloat(mockState(env, account).cost) * 100) / 100,
+      site: account.site || "china",
+    };
+  }
+  let data: Record<string, unknown>;
+  let site: string;
+  try {
+    ({ data, site } = await bssWithSiteFallback(account, "QueryBillOverview", {
+      BillingCycle: cycle,
+    }));
+  } catch (exc) {
+    throw new AliyunError(`账户账单查询失败：${briefError(exc)}`);
+  }
+  const dataObj = (data["Data"] as Record<string, unknown> | undefined) ?? {};
+  let items: unknown = dataObj["Items"] ?? [];
+  // Some responses wrap the array as {"Item": [...]}.
+  if (items !== null && typeof items === "object" && !Array.isArray(items)) {
+    items = (items as Record<string, unknown>)["Item"] ?? [];
+  }
+  let total = 0;
+  if (Array.isArray(items)) {
+    for (const item of items) {
+      if (item === null || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      const afterTax = rec["AfterTaxAmount"];
+      let n =
+        typeof afterTax === "number" ? afterTax : parseFloat(String(afterTax ?? ""));
+      if (!Number.isFinite(n)) {
+        // Fall back to pretax + tax when AfterTaxAmount is absent.
+        const pre = rec["PretaxAmount"];
+        const tax = rec["Tax"];
+        const p = typeof pre === "number" ? pre : parseFloat(String(pre ?? "0"));
+        const t = typeof tax === "number" ? tax : parseFloat(String(tax ?? "0"));
+        n = (Number.isFinite(p) ? p : 0) + (Number.isFinite(t) ? t : 0);
+      }
       if (Number.isFinite(n)) total += n;
     }
   }
