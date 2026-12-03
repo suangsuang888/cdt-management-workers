@@ -112,6 +112,8 @@ export interface ServerInfo {
   region_id?: string;
   quota_gb?: number | string | null;
   monthly_cost?: number | string | null;
+  /** Account-level monthly bill (QueryBillOverview total, all products). */
+  account_monthly_cost?: number | string | null;
   balance_amount?: number | string | null;
   billing_currency?: string;
   [key: string]: unknown;
@@ -650,6 +652,7 @@ export function reportBlock(server: ServerInfo): string {
     `┃ 🌐 ＩＰ：${ipOf(server)}`,
     `┃ 📍 地域：${regionOf(server)}`,
     `┃ 💰 费用：${money(server.monthly_cost, server.billing_currency)}`,
+    `┃ 🧾 账户当月账单：${money(server.account_monthly_cost, server.billing_currency)}`,
     `┃ 💳 余额：${balanceText(server)}`,
     `┃ 📈 流量：${used.toFixed(2)} GB`,
     `┃ 💾 剩余：${remain.toFixed(2)} GB`,
@@ -682,6 +685,7 @@ export interface TrafficSnapshot {
   traffic_used?: number | string | null;
   quota_gb?: number | string | null;
   monthly_cost?: number | string | null;
+  account_monthly_cost?: number | string | null;
   balance_amount?: number | string | null;
   billing_currency?: string;
 }
@@ -711,6 +715,7 @@ export function trafficFooter(
       `┃ 📈 当日流量：${daily.toFixed(2)} GB`,
       `┃ 📦 当月流量：${used.toFixed(2)} GB / ${fmt(quota)} GB (${percent.toFixed(2)}%)`,
       `┃ 💰 当月费用：${money(server.monthly_cost, server.billing_currency)}`,
+      `┃ 🧾 账户当月账单：${money(server.account_monthly_cost, server.billing_currency)}`,
       `┃ 💳 账户余额：${money(server.balance_amount, server.billing_currency)}`,
     ];
     return lines.join("\n");
