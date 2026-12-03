@@ -293,8 +293,8 @@ export const SERVER_COLUMNS =
   "id, label, access_key_id, access_key_secret, region_id, site, instance_id, " +
   "quota_gb, threshold_gb, remark, traffic_used, instance_status, stop_mode, stopped_mode, " +
   "public_ip, traffic_checked_at, status_checked_at, monthly_cost, account_monthly_cost, " +
-  "balance_amount, billing_currency, billing_cycle, billing_updated_at, billing_error, " +
-  "created_at, sort_order";
+  "account_bill_detail, balance_amount, billing_currency, billing_cycle, " +
+  "billing_updated_at, billing_error, created_at, sort_order";
 
 // Only two site values; anything else normalises to the China site so dirty
 // data never reaches endpoint resolution.
@@ -336,6 +336,8 @@ export interface ServerView {
   monthly_cost: number | null;
   /** Account-level monthly bill (QueryBillOverview total); null = not fetched yet. */
   account_monthly_cost: number | null;
+  /** Per-product breakdown of the account bill, JSON [{product, amount}]; "" = none yet. */
+  account_bill_detail: string;
   balance_amount: number | null;
   billing_currency: string;
   billing_cycle: string;
@@ -370,6 +372,7 @@ async function serverRow(env: Env, row: Row, decryptSecret = false): Promise<Ser
     status_checked_at: asInt(row["status_checked_at"]),
     monthly_cost: asOptNum(row["monthly_cost"]),
     account_monthly_cost: asOptNum(row["account_monthly_cost"]),
+    account_bill_detail: asStr(row["account_bill_detail"]),
     balance_amount: asOptNum(row["balance_amount"]),
     billing_currency: asStr(row["billing_currency"]),
     billing_cycle: asStr(row["billing_cycle"]),
@@ -514,8 +517,9 @@ export async function upsertServer(env: Env, payload: ServerPayload): Promise<nu
       instance !== asStr(existing["instance_id"]) ||
       site !== normalizeSite(existing["site"]);
     const resetBilling = billingChanged
-      ? ", monthly_cost=NULL, account_monthly_cost=NULL, balance_amount=NULL, " +
-        "billing_currency='', billing_cycle='', billing_updated_at=0, billing_error=''"
+      ? ", monthly_cost=NULL, account_monthly_cost=NULL, account_bill_detail=NULL, " +
+        "balance_amount=NULL, billing_currency='', billing_cycle='', " +
+        "billing_updated_at=0, billing_error=''"
       : "";
     await execute(
       env.DB,
@@ -635,6 +639,8 @@ export async function updateServerSite(
 export interface BillingUpdate {
   monthlyCost?: number | null;
   accountMonthlyCost?: number | null;
+  /** JSON [{product, amount}] or null to keep the old value. */
+  accountBillDetail?: string | null;
   balance?: number | null;
   currency?: string;
   cycle?: string;
@@ -660,6 +666,10 @@ export async function updateServerBilling(
   if (opts.accountMonthlyCost !== null && opts.accountMonthlyCost !== undefined) {
     sets.push("account_monthly_cost=?");
     params.push(Number(opts.accountMonthlyCost));
+  }
+  if (opts.accountBillDetail !== null && opts.accountBillDetail !== undefined) {
+    sets.push("account_bill_detail=?");
+    params.push(String(opts.accountBillDetail));
   }
   if (opts.balance !== null && opts.balance !== undefined) {
     sets.push("balance_amount=?");
