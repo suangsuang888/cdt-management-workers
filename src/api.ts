@@ -51,6 +51,7 @@ import * as security from "./security";
 import * as dns from "./dns";
 import * as ddns from "./ddns";
 import * as notify from "./notify";
+import * as telegram from "./telegram";
 import * as messages from "./messages";
 import * as billing from "./billing";
 import * as aliyun from "./aliyun";
@@ -851,6 +852,26 @@ app.notFound((c) => c.json({ ok: false, code: "not_found", message: "接口不�
 
 app.get("/api/health", (c) => c.json({ status: "ok", version: VERSION }));
 
+// -- Telegram 机器人命令 -------------------------------------------------------
+// 公开入口：Telegram webhook 打到这里。鉴权就是 chat 白名单
+// （telegram.ts 只认配置的 notify_tg_chat_id，其他 chat 静默忽略），
+// 不走面板登录。耗时操作（检测、开关机）由 telegram.ts 经 waitUntil
+// 放后台跑，这里快速回 200，避免 Telegram 重发 update 导致重复执行。
+app.post("/api/telegram", async (c) => {
+  let update: unknown = null;
+  try {
+    update = await c.req.json();
+  } catch {
+    update = null;
+  }
+  if (update && typeof update === "object") {
+    await telegram.handleTelegramUpdate(c.env, update, (p) =>
+      c.executionCtx.waitUntil(p),
+    );
+  }
+  return c.json({ ok: true });
+});
+
 app.get("/api/v1/system/init-status", async (c) => {
   return c.json({
     initialized: await isInitialized(c.env),
@@ -1581,6 +1602,42 @@ app.post("/api/v1/settings/test/:channel", async (c) => {
     });
   }
   return c.json({ ok: true, detail: "已发送" });
+});
+
+// -- Telegram webhook 管理 ----------------------------------------------------
+// 用 Worker 自己存的 token 调 Telegram setWebhook（token 在 D1 里是加密存的，
+// 只有 Worker 能解密，所以注册必须走这里，不能在外面拼 URL）。
+// 注册地址固定为自定义域名 https://cdt.bing.cc.cd/api/telegram，
+// workers.dev 在 CDT 账号上全账号报 500（error 1101），不能用。
+app.get("/api/v1/settings/telegram-webhook", async (c) => {
+  await requireAdmin(c);
+  const config = await repo.getSettings(c.env);
+  return c.json({
+    ok: true,
+    webhook: await telegram.getWebhookInfo(c.env),
+    registered_url: config["tg_webhook_url"] || "",
+    disabled: config["tg_webhook_disabled"] === "1",
+    url: telegram.TELEGRAM_WEBHOOK_URL,
+  });
+});
+
+app.post("/api/v1/settings/telegram-webhook", async (c) => {
+  await requireAdmin(c);
+  requireCsrf(c);
+  const payload = await jsonBody(c);
+  const action = strOf(payload["action"]).trim().toLowerCase();
+  if (action === "delete") {
+    await telegram.deleteWebhook(c.env);
+    return c.json({ ok: true, deleted: true });
+  }
+  const url = strOf(payload["url"]).trim() || telegram.TELEGRAM_WEBHOOK_URL;
+  const result = await telegram.registerWebhook(c.env, url);
+  return c.json({
+    ok: true,
+    url,
+    result,
+    webhook: await telegram.getWebhookInfo(c.env),
+  });
 });
 
 // -- Events ---------------------------------------------------------------------

@@ -41,6 +41,7 @@ import type { Env } from "./env";
 import * as repo from "./repo";
 import * as dns from "./dns";
 import * as billing from "./billing";
+import * as telegram from "./telegram";
 import { dailyReport, reconcileAll } from "./shift";
 import { resolveSettings } from "./settings";
 
@@ -113,6 +114,16 @@ export async function runReconcile(env: Env): Promise<void> {
     await billing.refreshDue(env);
   } catch (e) {
     console.error("billing refresh failed", e);
+  }
+
+  // Telegram webhook 自举：只在从未注册过时调一次 setWebhook（用 Worker
+  // 自己存的 token），让 /help 等命令在部署后无需手动操作就能用。
+  // 注册成功后记进设置，以后不再重复调；失败只记日志，下分钟再试，
+  // 绝不阻塞巡检。
+  try {
+    await telegram.ensureTelegramWebhook(env);
+  } catch (e) {
+    console.error("telegram webhook 自举失败", e);
   }
 
   // Hourly prune of old events. The timestamp is a D1 flag (see header):
